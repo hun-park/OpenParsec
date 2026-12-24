@@ -67,7 +67,7 @@ static inline void PullPlayback(PlaybackBuffer *buffer, uint8_t *out, unsigned s
         buffer->highMs = ms >= target ? buffer->highMs + step : 0;
         int adjust = (int)((output + 120) / 240);
         int delta = buffer->highMs >= 100 ? (ms >= 96 ? 3 * adjust : adjust) :
-                    (buffer->reserveMs && ms < 40 && available >= size ? -adjust : 0);
+                    (buffer->reserveMs && ms < 40 && available >= size ? -(adjust + 1) : 0);
         if (delta) {
             unsigned frames = (unsigned)((int)output + delta);
             int16_t src[(1024 + 12) * 2];
@@ -103,7 +103,7 @@ static inline void PullPlayback(PlaybackBuffer *buffer, uint8_t *out, unsigned s
         atomic_fetch_add_explicit(&buffer->underruns, 1, memory_order_relaxed);
         buffer->priming = true;
         unsigned next = buffer->cleanMs >= 15000 ? 40 : buffer->primeMs + 10;
-        if (next < 50) next = 50;
+        if (next < 40) next = 40;
         buffer->primeMs = speaker ? 60 : (next > 70 ? 70 : next);
         buffer->cleanMs = 0;
         if (buffer->bytesPerMs == 192) {

@@ -49,8 +49,8 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 	private var lastScale: CGFloat = 0
 	private var drawnFrames = 0
 	private var lastRateSample = CACurrentMediaTime()
-	private var lastDrawAt: CFTimeInterval = 0
-	private var drawIntervals: [CFTimeInterval] = []
+	private var needsPresent = true
+	private var lastPresent: CFTimeInterval = 0
 
 	init?(_ device: MTLDevice, _ updateImage: @escaping () -> Void) {
 		guard let queue = device.makeCommandQueue() else { return nil }
@@ -86,8 +86,8 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		lastRateSample = CACurrentMediaTime()
 		planes = [nil, nil, nil]
 		current = -1
-		lastDrawAt = 0
-		drawIntervals.removeAll()
+		needsPresent = true
+		lastPresent = 0
 	}
 
 	fileprivate func upload(_ f: ParsecFrame, _ image: UnsafeRawPointer) {
@@ -101,6 +101,8 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		p.y.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: image, bytesPerRow: stride)
 		p.c.replace(region: MTLRegionMake2D(0, 0, (w + 1) / 2, (h + 1) / 2), mipmapLevel: 0, withBytes: image + stride * rows, bytesPerRow: stride)
 		current = slot
+		needsPresent = true
+		CParsec.uploadedFrames &+= 1
 		frameSize = CGSize(width: w, height: h)
 		if #available(iOS 15.0, *) {
 			PictureInPictureManager.shared.feedFrame(f, image)
@@ -127,24 +129,32 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		let size = CGSize(width: (view.bounds.width * view.contentScaleFactor).rounded(), height: (view.bounds.height * view.contentScaleFactor).rounded())
 		if view.drawableSize != size {
 			view.drawableSize = size
+			needsPresent = true
 		}
 
-		let tickAt = CACurrentMediaTime()
-		if lastDrawAt > 0 {
-			drawIntervals.append(tickAt - lastDrawAt)
-			if drawIntervals.count > 32 {
-				drawIntervals.removeFirst()
+		let now = CACurrentMediaTime()
+		let elapsed = now - lastRateSample
+		if elapsed >= 1 {
+			if elapsed <= 2 {
+				CParsec.drawRate = Double(drawnFrames) / elapsed
 			}
+			drawnFrames = 0
+			lastRateSample = now
 		}
-		lastDrawAt = tickAt
-		var fps = view.preferredFramesPerSecond > 0 ? view.preferredFramesPerSecond : 60
-		if drawIntervals.count == 32, let tick = drawIntervals.min(), tick > 0 {
-			fps = max(Int((1 / tick).rounded()), 30)
-		}
-		let timeout = UInt32(max(1000 / fps, 8))
 
-		guard inFlight.wait(timeout: .now()) == .success else { return }
-		CParsec.pollFrame(timeout: timeout, callback: frameCallback, opaque: Unmanaged.passUnretained(self).toOpaque())
+		defer { updateImage() }
+		guard inFlight.wait(timeout: .now()) == .success else {
+			CParsec.gpuBusySkips &+= 1
+			return
+		}
+		// Keep touch handling responsive when frames arrive late. The last
+		// drawable stays visible, refresh periodically for layer invalidation.
+		CParsec.pollFrame(timeout: 1, callback: frameCallback, opaque: Unmanaged.passUnretained(self).toOpaque())
+		guard needsPresent || now - lastPresent >= 0.5 else {
+			CParsec.idleDrawsSaved &+= 1
+			inFlight.signal()
+			return
+		}
 
 		guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
 			  let cb = queue.makeCommandBuffer(), let enc = cb.makeRenderCommandEncoder(descriptor: pass) else {
@@ -170,16 +180,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		cb.commit()
 
 		drawnFrames += 1
-		let now = CACurrentMediaTime()
-		let elapsed = now - lastRateSample
-		if elapsed >= 1 {
-			if elapsed <= 2 {
-				CParsec.drawRate = Double(drawnFrames) / elapsed
-			}
-			drawnFrames = 0
-			lastRateSample = now
-		}
-
-		updateImage()
+		lastPresent = now
+		needsPresent = false
 	}
 }

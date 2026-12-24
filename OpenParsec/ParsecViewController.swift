@@ -84,6 +84,7 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 	private var keyScrollView: UIScrollView?
 	private var keyBarDone: UIButton?
 	private var keyBarEscape: UIButton?
+	private var keyBarHangul: UIButton?
 	private var panStartOffset: CGPoint = .zero
 	private var keyboardCoversPicture = false
 	var onKeyboardVisibilityChanged: ((Bool) -> Void)?
@@ -792,7 +793,8 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 		handle.frame.origin.x = 4 + inset.left
 		let escapeLeft = (handle.isHidden ? 8 : 48) + inset.left
 		keyBarEscape?.frame = CGRect(x: escapeLeft, y: 0, width: 44, height: 44)
-		let left = escapeLeft + 52
+		keyBarHangul?.frame = CGRect(x: escapeLeft + 48, y: 0, width: 52, height: 44)
+		let left = escapeLeft + 106
 		keys.frame = CGRect(x: left, y: 0, width: max(0, bar.bounds.width - 72 - left - inset.right), height: 44)
 		keyBarDone?.frame.origin.x = bar.bounds.width - 70 - inset.right
 	}
@@ -1617,6 +1619,12 @@ extension ParsecViewController: UIKeyInput, UITextInputTraits {
 		keyScrollView = scrollView
 		keyBarDone = doneButton
 		keyBarEscape = escapeBarButton
+		let hangul = createKeyboardButton(displayText: "한/영", keyText: "HANGUL", isToggleable: false)
+		hangul.accessibilityLabel = "Windows 한영 전환"
+		hangul.setTitleColor(.systemTeal, for: .normal)
+		hangul.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
+		keyBarHangul = hangul
+		toolbarBackground.addSubview(hangul)
 		containerView.onLayout = { [weak self] in self?.layoutKeyBar() }
 
 		toolbarBackground.addSubview(scrollView)
@@ -1679,6 +1687,12 @@ extension ParsecViewController: UIKeyInput, UITextInputTraits {
 	}
 
 	@objc func toolbarButtonClicked(_ sender: KeyboardButton) {
+		if sender.keyText == "HANGUL" {
+			clearToolbarModifiers(sendToHost: true)
+			stopKeyRepeat()
+			sendHardwarePackets(windowsKeyState.touchHangul())
+			return
+		}
 		let isToggleable = sender.isToggleable
 		var isOn = sender.isOn
 

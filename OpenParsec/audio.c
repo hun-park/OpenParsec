@@ -21,6 +21,15 @@ static atomic_uint drops, errors, peak;
 static struct audio *current;
 
 unsigned audio_underruns(void) { return current ? atomic_load(&current->pcm.underruns) : 0; }
+unsigned audio_depth_ms(void) {
+    if (!current) return 0;
+    unsigned r = atomic_load(&current->pcm.read);
+    unsigned depth = atomic_load(&current->pcm.written) - r;
+    return depth > 120 * bytesPerMs ? 0 : depth / bytesPerMs;
+}
+unsigned audio_missing_frames(void) { return current ? atomic_load(&current->pcm.missingFrames) : 0; }
+unsigned audio_adjusted_frames(void) { return current ? atomic_load(&current->pcm.adjustedFrames) : 0; }
+unsigned audio_prime_ms(void) { return current ? atomic_load(&current->pcm.primeMs) : 0; }
 unsigned audio_drops(void) { return atomic_load(&drops); }
 unsigned audio_errors(void) { return atomic_load(&errors); }
 unsigned audio_peak_ms(void) { return atomic_load(&peak) / bytesPerMs; }
@@ -96,7 +105,7 @@ void audio_cb(const int16_t *pcm, uint32_t frames, void *opaque) {
         unsigned depth = frames > 3840 ? 0 : PushPlayback(&ctx->pcm, pcm, frames * 4);
         if (!depth) atomic_fetch_add(&drops, 1);
         if (depth > atomic_load(&peak)) atomic_store(&peak, depth);
-        if (!atomic_load(&ctx->running) && depth >= outputCount * chunk) {
+        if (!atomic_load(&ctx->running) && depth >= (outputCount + 2) * chunk) {
             atomic_store(&ctx->running, true);
             for (int i = 0; i < outputCount; i++) fill(ctx, ctx->queue, ctx->output[i]);
             if (AudioQueueStart(ctx->queue, NULL) != noErr) {

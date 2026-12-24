@@ -224,6 +224,11 @@ struct WindowsHardwareKeyState {
 		held[raw] = 0
 		return releases + modifiers.map { .init(code: $0, pressed: false) }
 	}
+	mutating func touchHangul() -> [HardwareKeyPacket] {
+		// A toolbar tap has no matching hardware release.
+		defer { held.removeValue(forKey: UInt32.max) }
+		return pulseHangul(raw: UInt32.max)
+	}
 	mutating func pulseHangul(raw: UInt32) -> [HardwareKeyPacket] {
 		// Consume modifiers before the IME tap. Delayed Bluetooth releases or
 		// stale UIKit flags must not turn it into Ctrl+Alt or shift later text.

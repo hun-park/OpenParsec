@@ -217,6 +217,9 @@ class CParsec {
 	}
 
 	static var drawRate: Double = 0
+	static var uploadedFrames: UInt64 = 0
+	static var idleDrawsSaved: UInt64 = 0
+	static var gpuBusySkips: UInt64 = 0
 	static var runningRenderer: RendererType = .opengl
 	static var rendererName: String { runningRenderer == .metal ? "Metal" : "OpenGL" }
 	static var setupError: (line: String, at: Date)?

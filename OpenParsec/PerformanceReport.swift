@@ -93,6 +93,15 @@ final class PerformanceReport: ObservableObject {
             "audio_peak_ms": audio_peak_ms(), "audio_only": StreamTools.shared.speaker,
             "pip": ParsecBackgroundManager.shared.isPiPActive, "draw_fps": CParsec.drawRate,
             "renderer": CParsec.rendererName, "bitrate_cap_mbps": DataManager.model.bitrate]
+        row["audio_buffer_ms"] = audio_depth_ms()
+        row["audio_reprime_ms"] = audio_prime_ms()
+        row["audio_missing_frames"] = audio_missing_frames()
+        row["audio_adjusted_frames"] = audio_adjusted_frames()
+        if CParsec.rendererName == "Metal" {
+            row["metal_uploaded_frames"] = CParsec.uploadedFrames
+            row["metal_idle_skips"] = CParsec.idleDrawsSaved
+            row["metal_gpu_busy_skips"] = CParsec.gpuBusySkips
+        }
         if let view = StreamTools.shared.controller?.viewIfLoaded {
             row["safe_area"] = NSCoder.string(for: view.safeAreaInsets)
             row["bounds"] = NSCoder.string(for: view.bounds)

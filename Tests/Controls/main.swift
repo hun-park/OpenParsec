@@ -269,6 +269,11 @@ check(revertedSave != nil, "reverting to older values is persisted after interve
 let revertedRestored = try JSONDecoder().decode(ControlProfileArchive.self, from: revertedSave!)
 check(revertedRestored == fallback, "reverted settings retain every profile and control")
 
+var touchIME = WindowsHardwareKeyState()
+_ = touchIME.transition(raw: 224, pressed: true, capsToHangul: false)
+check(touchIME.touchHangul() == controlSpace, "touch IME releases held Ctrl before right Alt")
+check(touchIME.transition(raw: 224, pressed: false, capsToHangul: false).isEmpty, "no duplicate release")
+check(touchIME.touchHangul() == pulse && touchIME.touchHangul() == pulse, "repeated touch IME")
 var adaptive = AdaptiveRate()
 for tick in 0..<5 {
     let target = adaptive.sample(current: 20, ceiling: 20, latency: 100, retries: 0, now: Double(tick))

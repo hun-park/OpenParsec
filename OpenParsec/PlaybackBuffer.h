@@ -60,7 +60,7 @@ static inline void PullPlayback(PlaybackBuffer *buffer, uint8_t *out, unsigned s
         unsigned step = (output + 47) / 48;
         // Keep normal 20 ms tablet playback untouched. Reserve extra time
         // only on late packets, then gradually return to low latency.
-        if (ms < step + 5 || (ms < 30 && buffer->primeMs >= 40))
+        if (ms < step + 10 || (ms < 30 && buffer->primeMs >= 40))
             buffer->reserveMs = 30000;
         else buffer->reserveMs = buffer->reserveMs > step ? buffer->reserveMs - step : 0;
         unsigned target = buffer->reserveMs ? 100u : (speaker ? 65u : step + 25u);
@@ -103,8 +103,8 @@ static inline void PullPlayback(PlaybackBuffer *buffer, uint8_t *out, unsigned s
         atomic_fetch_add_explicit(&buffer->underruns, 1, memory_order_relaxed);
         buffer->priming = true;
         unsigned next = buffer->cleanMs >= 15000 ? 40 : buffer->primeMs + 10;
-        if (next < 40) next = 40;
-        buffer->primeMs = speaker ? 60 : (next > 60 ? 60 : next);
+        if (next < 50) next = 50;
+        buffer->primeMs = speaker ? 60 : (next > 70 ? 70 : next);
         buffer->cleanMs = 0;
         if (buffer->bytesPerMs == 192) {
             atomic_fetch_add_explicit(&buffer->missingFrames, (size - count) / 4, memory_order_relaxed);

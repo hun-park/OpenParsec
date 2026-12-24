@@ -294,3 +294,32 @@ enum DisplayCycle {
 		return outputs[(index + 1) % outputs.count]
 	}
 }
+
+struct AdaptiveRate {
+    private var lastRetries: UInt64?
+    private var congestion = 0
+    private var stable = 0
+    private var lastChange = -Double.infinity
+    private(set) var adjusted = false
+
+    mutating func sample(current: Int, ceiling: Int, latency: Double, retries: UInt64, now: Double) -> Int? {
+        guard ceiling > 3, current > 0, latency.isFinite else { return nil }
+        let burst = retries > (lastRetries ?? retries) && retries - (lastRetries ?? retries) >= 4
+        lastRetries = retries
+        congestion = latency > 80 || burst ? congestion + 1 : 0
+        stable = latency < 45 && !burst ? stable + 1 : 0
+        guard now - lastChange >= 8 else { return nil }
+        var next = current
+        if congestion >= 6 {
+            next = max(3, current * 3 / 4)
+        } else if adjusted && stable >= 24 {
+            next = min(ceiling, current + max(1, ceiling / 8))
+        }
+        guard next != current && next <= ceiling else { return nil }
+        adjusted = next < ceiling
+        lastChange = now
+        congestion = 0
+        stable = 0
+        return next
+    }
+}

@@ -869,7 +869,7 @@ extension ParsecViewController: UIGestureRecognizerDelegate {
 	// left brings back a hidden menu button, slide over owns the right edge
 	func updateMenuEdgeSwipe(menuHidden: Bool) {
 		menuEdgeSwipe?.isEnabled = menuHidden || SettingsHandler.menuSwipeEdge == .left
-		menuEdgeSwipeRight?.isEnabled = SettingsHandler.menuSwipeEdge == .right
+		menuEdgeSwipeRight?.isEnabled = menuHidden || SettingsHandler.menuSwipeEdge == .right
 	}
 
 	// switching it off mid swipe would hand the held touch to the stream

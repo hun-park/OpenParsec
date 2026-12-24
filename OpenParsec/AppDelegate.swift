@@ -13,7 +13,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 		signal(SIGPIPE, SIG_IGN)
 		UTMViewControllerPatches.patchAll()
 		// dont interrupt music / other apps audio, mix instead
-		try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
+		try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: UserDefaults.standard.bool(forKey: "exclusiveSound") ? [] : [.mixWithOthers])
 		return true
 	}
 

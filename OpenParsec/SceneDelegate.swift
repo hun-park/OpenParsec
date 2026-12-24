@@ -32,6 +32,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 	}
 
 	func sceneDidDisconnect(_ scene: UIScene) {
+		StreamTools.shared.detach()
 		if ParsecBackgroundManager.shared.hasActiveConnection {
 			CParsec.sendReleaseMessage()
 			CParsec.disconnect()
@@ -48,6 +49,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 				ParsecBackgroundManager.shared.glkViewController?.isPaused = false
 			}
 		}
+		StreamTools.shared.foreground()
+		if StreamTools.shared.speaker { return }
 		if ParsecBackgroundManager.shared.isPaused {
 			ParsecBackgroundManager.shared.glkViewController?.isPaused = false
 			CParsec.resume()
@@ -77,6 +80,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 		}
 		if ParsecBackgroundManager.shared.hasActiveConnection {
 			CParsec.sendReleaseMessage()
+		}
+		pendingUnpause?.cancel()
+		if !SettingsHandler.enablePiP {
+			StreamTools.shared.listen(manually: false)
 		}
 		ParsecBackgroundManager.shared.sceneWillResignActive()
 	}
@@ -111,6 +118,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 	func sceneDidEnterBackground(_ scene: UIScene) {
 		pendingUnpause?.cancel()
 		pendingUnpause = nil
+		if StreamTools.shared.speaker { return }
 		var pipAttempted = false
 		if #available(iOS 15.0, *) {
 			if ParsecBackgroundManager.shared.hasActiveConnection && SettingsHandler.enablePiP {
@@ -127,6 +135,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 			}
 		}
 
+		if !pipAttempted && StreamTools.shared.listen(manually: false) { return }
 		if !pipAttempted && ParsecBackgroundManager.shared.hasActiveConnection {
 			ParsecBackgroundManager.shared.glkViewController?.isPaused = true
 			CParsec.sendReleaseMessage()

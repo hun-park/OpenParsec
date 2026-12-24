@@ -68,7 +68,7 @@ class PictureInPictureManager: NSObject {
 
 		self.glContext = glContext
 
-		try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
+		try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: UserDefaults.standard.bool(forKey: "exclusiveSound") ? [] : [.mixWithOthers])
 		try? AVAudioSession.sharedInstance().setActive(true)
 
 		let layer = AVSampleBufferDisplayLayer()

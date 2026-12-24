@@ -31,6 +31,8 @@ final class SettingsStore: ObservableObject {
 			"showKeyboardButton": true,
 			"alwaysShowStatus": false,
 			"enablePiP": false,
+            "backgroundSound": UIDevice.current.userInterfaceIdiom == .pad,
+            "soundWhenLocked": true,
 			"startMuted": false,
 			"autoReconnectEnabled": true,
 			"errorPrompts": false,

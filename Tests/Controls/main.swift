@@ -269,4 +269,16 @@ check(revertedSave != nil, "reverting to older values is persisted after interve
 let revertedRestored = try JSONDecoder().decode(ControlProfileArchive.self, from: revertedSave!)
 check(revertedRestored == fallback, "reverted settings retain every profile and control")
 
+var adaptive = AdaptiveRate()
+for tick in 0..<5 {
+    let target = adaptive.sample(current: 20, ceiling: 20, latency: 100, retries: 0, now: Double(tick))
+    check(target == nil, "short congestion holds quality")
+}
+let lowered = adaptive.sample(current: 20, ceiling: 20, latency: 100, retries: 0, now: 5)
+check(lowered == 15, "sustained congestion lowers bitrate")
+var recovered: Int?
+for tick in 6...29 {
+    recovered = adaptive.sample(current: 15, ceiling: 20, latency: 12, retries: 0, now: Double(tick))
+}
+check(recovered == 17, "stable network slowly recovers")
 print("All \(passed) control/profile/recovery/hardware keyboard/display regression checks passed.")

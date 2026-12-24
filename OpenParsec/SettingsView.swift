@@ -185,6 +185,10 @@ struct SettingsView: View {
 									.frame(width: 80)
 							}
 						}
+						CatTitle("오디오 및 최적화")
+						PlaybackOptions(streaming: false)
+						CatTitle("성능 테스트 및 로그")
+						ReportControls(streaming: false)
 						CatTitle("Developer")
 						CatList {
 							CatItem("Auto Reconnect") {

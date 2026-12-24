@@ -45,6 +45,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 	var device: MTLDevice { queue.device }
 
 	private var lastWidth: CGFloat = 1.0
+	private var lastHeight: CGFloat = 0
 	private var lastScale: CGFloat = 0
 	private var drawnFrames = 0
 	private var lastRateSample = CACurrentMediaTime()
@@ -76,7 +77,13 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		super.init()
 	}
 
+	func trim() {
+		for index in planes.indices where index != current { planes[index] = nil }
+	}
+
 	func reset() {
+		drawnFrames = 0
+		lastRateSample = CACurrentMediaTime()
 		planes = [nil, nil, nil]
 		current = -1
 		lastDrawAt = 0
@@ -111,9 +118,10 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 
 	func draw(in view: MTKView) {
 		let deltaWidth: CGFloat = view.frame.size.width - lastWidth
-		if deltaWidth > 0.1 || deltaWidth < -0.1 || abs(view.contentScaleFactor - lastScale) > 0.01 {
+		if abs(deltaWidth) > 0.1 || abs(view.frame.height - lastHeight) > 0.1 || abs(view.contentScaleFactor - lastScale) > 0.01 {
 			CParsec.setFrame(view.frame.size.width, view.frame.size.height, view.contentScaleFactor)
 			lastWidth = view.frame.size.width
+			lastHeight = view.frame.height
 			lastScale = view.contentScaleFactor
 		}
 		let size = CGSize(width: (view.bounds.width * view.contentScaleFactor).rounded(), height: (view.bounds.height * view.contentScaleFactor).rounded())
@@ -135,7 +143,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		}
 		let timeout = UInt32(max(1000 / fps, 8))
 
-		inFlight.wait()
+		guard inFlight.wait(timeout: .now()) == .success else { return }
 		CParsec.pollFrame(timeout: timeout, callback: frameCallback, opaque: Unmanaged.passUnretained(self).toOpaque())
 
 		guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,

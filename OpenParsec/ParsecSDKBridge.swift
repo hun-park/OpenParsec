@@ -193,9 +193,7 @@ class ParsecSDKBridge: ParsecService {
 	@discardableResult
 	func pause(video: Bool = true, audio: Bool = true) -> ParsecStatus {
 		let status = ParsecClientPause(_parsec, video, audio)
-		if audio {
-			audio_hold(true, _audioPtr)
-		}
+		if status == PARSEC_OK { audio_hold(audio, _audioPtr) }
 		return status
 	}
 
@@ -648,7 +646,7 @@ class ParsecSDKBridge: ParsecService {
 			}
 		}
 
-		DispatchQueue.global().async(execute: audio)
+		DispatchQueue.global(qos: .userInitiated).async(execute: audio)
 		DispatchQueue.global().async(execute: event)
 	}
 

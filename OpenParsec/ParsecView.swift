@@ -4,6 +4,7 @@ import Foundation
 import AVFoundation
 
 struct ParsecStatusBar: View {
+	@AppStorage("leanControls") private var lean = false
 	@Binding var showMenu: Bool
 	@State var metricInfo: String = "Loading..."
 	@Binding var showDCAlert: Bool
@@ -28,7 +29,7 @@ struct ParsecStatusBar: View {
 
 	var body: some View {
 		// Overlay elements
-		if showMenu || SettingsHandler.alwaysShowStatus {
+		if showMenu || (SettingsHandler.alwaysShowStatus && !lean) {
 			VStack {
 				Text(metricInfo)
 					.frame(minWidth: 200, maxWidth: .infinity, maxHeight: 20)
@@ -68,6 +69,10 @@ struct ParsecStatusBar: View {
 			return
 		}
 
+		if StreamTools.shared.offline && SettingsHandler.autoReconnect {
+			connectionLost = true
+			return
+		}
 		var pcs = ParsecClientStatus()
 		var status = CParsec.getStatusEx(&pcs)
 
@@ -133,6 +138,7 @@ struct ParsecStatusBar: View {
 						return
 					}
 					mgr.reconnectAttempts += 1
+					PerformanceReport.shared.event("reconnect", ["attempt": mgr.reconnectAttempts, "status": status.rawValue])
 					appNote("[reconnect] attempt \(mgr.reconnectAttempts) after status \(status.rawValue)")
 					isReconnecting = true
 					mgr.reconnectStartTime = Date()
@@ -156,6 +162,7 @@ struct ParsecStatusBar: View {
 		}
 
 		if !pcs.networkFailure {
+			StreamTools.shared.adapt(pcs)
 			ParsecBackgroundManager.shared.recovery.noteHealthy(at: ProcessInfo.processInfo.systemUptime)
 		} else {
 			ParsecBackgroundManager.shared.recovery.noteFailure()
@@ -175,7 +182,7 @@ struct ParsecStatusBar: View {
 			}
 		}
 
-		if showMenu || SettingsHandler.alwaysShowStatus {
+		if showMenu || (SettingsHandler.alwaysShowStatus && !lean) {
 			let str = String.fromBuffer(&pcs.decoder.0.name.0, length: 16)
 			metricInfo = "Decode \(String(format: "%.2f", pcs.`self`.metrics.0.decodeLatency))ms    Encode \(String(format: "%.2f", pcs.`self`.metrics.0.encodeLatency))ms    Network \(String(format: "%.2f", pcs.`self`.metrics.0.networkLatency))ms    Bitrate \(String(format: "%.2f", pcs.`self`.metrics.0.bitrate))Mbps    RTx \(pcs.`self`.metrics.0.fastRTs + pcs.`self`.metrics.0.slowRTs)    Queue \(pcs.`self`.metrics.0.queuedFrames)    Draw \(String(format: "%.0f", CParsec.drawRate))fps \(CParsec.rendererName)    \(pcs.decoder.0.h265 ? "H265" : "H264") \(pcs.decoder.0.width)x\(pcs.decoder.0.height) \(pcs.decoder.0.color444 ? "4:4:4" : "4:2:0") \(str)"
 		}
@@ -200,6 +207,8 @@ struct ParsecView: View {
 	@State var showDCAlert: Bool = false
 	@State var DCAlertText: String = "Disconnected (reason unknown)"
 
+	@ObservedObject private var tools = StreamTools.shared
+	@AppStorage("leanControls") private var lean = false
 	@State var hideOverlay: Bool = false
 	@State var hideKeyboardButton: Bool = false
 	@AppStorage("keyboardHintShown") var keyboardHintShown: Bool = false
@@ -259,8 +268,14 @@ struct ParsecView: View {
 				.zIndex(1)
 				.prefersPersistentSystemOverlaysHidden()
 
+			if tools.speaker {
+				SpeakerPanel { disconnect() }.zIndex(20)
+			} else {
 			ParsecStatusBar(showMenu: $showMenu, showDCAlert: $showDCAlert, DCAlertText: $DCAlertText, parsecViewController: parsecViewController, isReconnecting: $isReconnecting, connectionLost: $connectionLost, onSilentDisconnect: { disconnect() })
+				.opacity(hideOverlay ? 0 : 1)
+			}
 
+			if !tools.speaker && !hideOverlay && (!lean || editingQuickKeys) {
 			CustomQuickControls(enabled: !isReconnecting && !connectionLost && !showDCAlert && !dataModel.isBlocked,
 			                   editing: $editingQuickKeys)
 				.ignoresSafeArea(.keyboard)
@@ -293,6 +308,7 @@ struct ParsecView: View {
 				.zIndex(5)
 			}
 
+			}
 			if isReconnecting || connectionLost {
 				VStack(spacing: 12) {
 					ActivityIndicator(isAnimating: .constant(true), style: .large, tint: .white)
@@ -399,8 +415,13 @@ struct ParsecView: View {
 					HStack {
 						ScrollView(.vertical) {
 						VStack(spacing: 3) {
+							StreamOptions(start: {
+								if muted { toggleMute() }
+								if tools.listen(manually: true) { showMenu = false }
+							}, muted: muted)
+							.disabled(isReconnecting || connectionLost)
 							Button(action: disableOverlay) {
-								Text("Hide Buttons")
+								Text("전체 화면 · 가장자리에서 복귀")
 									.padding(8)
 									.frame(maxWidth: .infinity)
 									.multilineTextAlignment(.center)
@@ -545,6 +566,7 @@ struct ParsecView: View {
 				if muted { CParsec.pause(video: false, audio: true) }
 			}
 		}
+		.onReceive(NotificationCenter.default.publisher(for: .speakerEnded)) { _ in disconnect() }
 		.onAppear(perform: post)
 		.onChange(of: hardwareInputSuspended) { suspended in parsecViewController.remoteKeyboardSuspended = suspended }
 		.onDisappear { quickControls.captureStream() }
@@ -570,6 +592,7 @@ struct ParsecView: View {
 	}
 
 	func post() {
+		tools.attach(parsecViewController, muted: muted)
 		parsecViewController.remoteKeyboardSuspended = hardwareInputSuspended
 		parsecViewController.onCycleDisplay = { Self.cycleHostDisplay() }
 		ParsecBackgroundManager.shared.onShouldDisconnect = {
@@ -578,6 +601,7 @@ struct ParsecView: View {
 		if #available(iOS 15.0, *) {
 			PictureInPictureManager.shared.onPiPStopped = { [self] in
 				if UIApplication.shared.applicationState != .active {
+					if StreamTools.shared.listen(manually: false) { return }
 					ParsecBackgroundManager.shared.glkViewController?.isPaused = true
 					CParsec.sendReleaseMessage()
 					CParsec.pause()
@@ -601,6 +625,7 @@ struct ParsecView: View {
 			}
 			PictureInPictureManager.shared.onPiPStartFailed = {
 				if UIApplication.shared.applicationState != .active {
+					if StreamTools.shared.listen(manually: false) { return }
 					ParsecBackgroundManager.shared.glkViewController?.isPaused = true
 					CParsec.sendReleaseMessage()
 					CParsec.pause()
@@ -669,7 +694,7 @@ struct ParsecView: View {
 		guard menu || keyboard else { return }
 		if menu { menuSwipeHintShown = true }
 		if keyboard { keyboardHintShown = true }
-		let text = [menu ? "Swipe from the left edge for the menu" : nil, keyboard ? "Tap with three fingers to show or hide the keyboard" : nil].compactMap { $0 }.joined(separator: "\n")
+		let text = [menu ? "좌우 가장자리에서 안쪽으로 밀어 메뉴 열기" : nil, keyboard ? "Tap with three fingers to show or hide the keyboard" : nil].compactMap { $0 }.joined(separator: "\n")
 		withAnimation { hint = text }
 		DispatchQueue.main.asyncAfter(deadline: .now() + (menu && keyboard ? 6 : 4)) {
 			withAnimation { hint = nil }
@@ -678,12 +703,7 @@ struct ParsecView: View {
 
 	func toggleMute() {
 		muted.toggle()
-		CParsec.setMuted(muted)
-		if muted {
-			CParsec.pause(video: false, audio: true)
-		} else {
-			CParsec.resume()
-		}
+		tools.setMuted(muted)
 	}
 
 		/*func genDisplaySheet() -> ActionSheet
@@ -712,6 +732,7 @@ struct ParsecView: View {
 	}*/
 
 	func disconnect(isBackgroundDisconnect: Bool = false) {
+		tools.detach()
 		appNote("[stream] disconnect\(isBackgroundDisconnect ? " in the background" : "")")
 		if !isBackgroundDisconnect {
 			ParsecBackgroundManager.shared.endSession()
@@ -736,7 +757,7 @@ struct ParsecView: View {
 	}
 
 	private var hardwareInputSuspended: Bool {
-		editingQuickKeys || showDCAlert || isReconnecting || connectionLost || dataModel.isBlocked
+		tools.speaker || editingQuickKeys || showDCAlert || isReconnecting || connectionLost || dataModel.isBlocked
 	}
 
 	private func switchControlProfile() {
@@ -854,11 +875,13 @@ struct ParsecView: View {
 		guard ParsecBackgroundManager.shared.hasActiveConnection, !model.isBlocked,
 		      Set(ids.filter { !$0.isEmpty && $0 != "none" }).count > 1,
 		      let next = DisplayCycle.next(ids: ids, current: model.output) else { return }
+		PerformanceReport.shared.event("display_cycle")
 		model.output = next
 		CParsec.updateHostVideoConfig()
 	}
 
 	func changeDisplay(displayId: String) {
+		PerformanceReport.shared.event("display_selection")
 		DataManager.model.output = displayId
 		CParsec.updateHostVideoConfig()
 	}

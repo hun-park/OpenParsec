@@ -15,6 +15,7 @@ final class StreamTools: NSObject, ObservableObject {
     private let prefs = UserDefaults.standard
     private var timer: Timer?
     private var monitor: NWPathMonitor?
+    private var healthCheck: Timer?
     private var interrupted = false
     private var muted = false
     private(set) var offline = false
@@ -76,6 +77,8 @@ final class StreamTools: NSObject, ObservableObject {
     func detach() {
         monitor?.cancel()
         monitor = nil
+        healthCheck?.invalidate()
+        healthCheck = nil
         offline = false
         timer?.invalidate()
         timer = nil
@@ -122,6 +125,18 @@ final class StreamTools: NSObject, ObservableObject {
             deadline = Date().addingTimeInterval(Double(minutes) * 60)
             timer = Timer.scheduledTimer(withTimeInterval: Double(minutes) * 60, repeats: false) { [weak self] _ in self?.expire() }
         }
+        // No foreground status view is running in speaker mode. Avoid
+        // keeping an orphaned audio queue alive after a host disconnect.
+        healthCheck = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            guard let self = self, self.speaker, CParsec.getStatus() != PARSEC_OK else { return }
+            self.log.event("speaker_connection_lost")
+            if UIApplication.shared.applicationState == .active {
+                self.resume()
+            } else {
+                self.resumeOnActivation()
+            }
+        }
+        healthCheck?.tolerance = 1
         manual = manually
         speaker = true
         log.reschedule()
@@ -136,12 +151,24 @@ final class StreamTools: NSObject, ObservableObject {
         }
         guard speaker else { return }
         if let deadline = deadline, deadline <= Date() { expire(); return }
-        if manual && CParsec.getStatus() == PARSEC_OK { return }
+        if manual && CParsec.getStatus() == PARSEC_OK {
+            manager.glkViewController?.isPaused = true
+            return
+        }
         resume()
+    }
+
+    private func resumeOnActivation() {
+        healthCheck?.invalidate()
+        healthCheck = nil
+        manual = false
+        audio_hold_for_disconnect()
     }
 
     func resume() {
         guard speaker else { return }
+        healthCheck?.invalidate()
+        healthCheck = nil
         timer?.invalidate()
         timer = nil
         deadline = nil
@@ -173,7 +200,15 @@ final class StreamTools: NSObject, ObservableObject {
     }
 
     @objc private func locking() {
-        if speaker && !prefs.bool(forKey: "soundWhenLocked") { expire() }
+        guard !prefs.bool(forKey: "soundWhenLocked"), controller != nil else { return }
+        if speaker {
+            expire()
+        } else if #available(iOS 15.0, *), manager.isPiPActive || PictureInPictureManager.shared.isStarting {
+            PictureInPictureManager.shared.stopFramePump()
+            PictureInPictureManager.shared.stopPiP()
+            CParsec.pause()
+            manager.isPaused = true
+        }
     }
 
     @objc private func interruption(_ notification: Notification) {

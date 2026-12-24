@@ -7,6 +7,7 @@ struct audio;
 
 void audio_speaker(bool enabled);
 void audio_reactivate(void);
+void audio_hold_for_disconnect(void);
 unsigned audio_underruns(void);
 unsigned audio_drops(void);
 unsigned audio_errors(void);

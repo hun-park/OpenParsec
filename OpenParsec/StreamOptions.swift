@@ -1,6 +1,10 @@
 import SwiftUI
 import UIKit
 
+private struct ReportSelection: Identifiable {
+    let id: URL
+}
+
 private struct ReportExport: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
@@ -12,8 +16,7 @@ private struct ReportExport: UIViewControllerRepresentable {
 struct ReportControls: View {
     @ObservedObject private var log = PerformanceReport.shared
     @AppStorage("recordNextStream") private var next = false
-    @State private var selected: URL?
-    @State private var exporting = false
+    @State private var selected: ReportSelection?
     let streaming: Bool
 
     var body: some View {
@@ -31,20 +34,20 @@ struct ReportControls: View {
             if log.recording {
                 Button("기록 종료 및 로그 다운로드") {
                     log.stop()
-                    if let url = log.files.first { selected = url; exporting = true }
+                    if let url = log.files.first { selected = ReportSelection(id: url) }
                 }
             } else if !log.files.isEmpty {
                 Menu("로그 다운로드 · 파일에 저장") {
                     ForEach(log.files, id: \.self) { url in
-                        Button(url.lastPathComponent) { selected = url; exporting = true }
+                        Button(url.lastPathComponent) { selected = ReportSelection(id: url) }
                     }
                 }
             }
             if !log.message.isEmpty { Text(log.message).font(.caption) }
         }
         .padding(10)
-        .sheet(isPresented: $exporting) {
-            if let url = selected { ReportExport(url: url) }
+        .sheet(item: $selected) { report in
+            ReportExport(url: report.id)
         }
     }
 }

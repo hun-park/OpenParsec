@@ -70,6 +70,7 @@ struct ParsecStatusBar: View {
 		}
 
 		if StreamTools.shared.offline && SettingsHandler.autoReconnect {
+			ParsecBackgroundManager.shared.recovery.noteFailure()
 			connectionLost = true
 			return
 		}
@@ -271,42 +272,42 @@ struct ParsecView: View {
 			if tools.speaker {
 				SpeakerPanel { disconnect() }.zIndex(20)
 			} else {
-			ParsecStatusBar(showMenu: $showMenu, showDCAlert: $showDCAlert, DCAlertText: $DCAlertText, parsecViewController: parsecViewController, isReconnecting: $isReconnecting, connectionLost: $connectionLost, onSilentDisconnect: { disconnect() })
+				ParsecStatusBar(showMenu: $showMenu, showDCAlert: $showDCAlert, DCAlertText: $DCAlertText, parsecViewController: parsecViewController, isReconnecting: $isReconnecting, connectionLost: $connectionLost, onSilentDisconnect: { disconnect() })
 				.opacity(hideOverlay ? 0 : 1)
 			}
 
 			if !tools.speaker && !hideOverlay && (!lean || editingQuickKeys) {
-			CustomQuickControls(enabled: !isReconnecting && !connectionLost && !showDCAlert && !dataModel.isBlocked,
-			                   editing: $editingQuickKeys)
-				.ignoresSafeArea(.keyboard)
-				.zIndex(4)
+				CustomQuickControls(enabled: !isReconnecting && !connectionLost && !showDCAlert && !dataModel.isBlocked,
+				                   editing: $editingQuickKeys)
+					.ignoresSafeArea(.keyboard)
+					.zIndex(4)
 
-			if !editingQuickKeys {
-				HStack(spacing: 8) {
-					Button(quickControls.active.title, action: switchControlProfile)
-						.accessibilityLabel("현재 \(quickControls.active.title) 프로필, 눌러 전환")
+				if !editingQuickKeys {
+					HStack(spacing: 8) {
+						Button(quickControls.active.title, action: switchControlProfile)
+							.accessibilityLabel("현재 \(quickControls.active.title) 프로필, 눌러 전환")
+							.disabled(isReconnecting || connectionLost || showDCAlert)
+						Button(action: { settingsStore.windowsHardwareKeyboard.toggle() }) {
+							Text(settingsStore.windowsHardwareKeyboard ? "키보드: Win" : "키보드: 기본")
+						}
+						.accessibilityLabel("Windows 외장 키보드 모드 \(settingsStore.windowsHardwareKeyboard ? "켜짐" : "꺼짐"), 눌러 전환")
+						Button(action: toggleStreamPreset) {
+							Label(presetTitle, systemImage: activePreset == "responsive" ? "bolt.fill" : "sparkles")
+						}
 						.disabled(isReconnecting || connectionLost || showDCAlert)
-					Button(action: { settingsStore.windowsHardwareKeyboard.toggle() }) {
-						Text(settingsStore.windowsHardwareKeyboard ? "키보드: Win" : "키보드: 기본")
+						Button(action: { editingQuickKeys = true; showMenu = false }) {
+							Image(systemName: "slider.horizontal.3")
+						}.accessibilityLabel("버튼 배치 편집")
 					}
-					.accessibilityLabel("Windows 외장 키보드 모드 \(settingsStore.windowsHardwareKeyboard ? "켜짐" : "꺼짐"), 눌러 전환")
-					Button(action: toggleStreamPreset) {
-						Label(presetTitle, systemImage: activePreset == "responsive" ? "bolt.fill" : "sparkles")
-					}
-					.disabled(isReconnecting || connectionLost || showDCAlert)
-					Button(action: { editingQuickKeys = true; showMenu = false }) {
-						Image(systemName: "slider.horizontal.3")
-					}.accessibilityLabel("버튼 배치 편집")
+					.font(.system(size: 13, weight: .semibold))
+					.padding(12)
+					.foregroundColor(.white)
+					.background(Color.black.opacity(0.65))
+					.cornerRadius(10)
+					.padding(10)
+					.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+					.zIndex(5)
 				}
-				.font(.system(size: 13, weight: .semibold))
-				.padding(12)
-				.foregroundColor(.white)
-				.background(Color.black.opacity(0.65))
-				.cornerRadius(10)
-				.padding(10)
-				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-				.zIndex(5)
-			}
 
 			}
 			if isReconnecting || connectionLost {

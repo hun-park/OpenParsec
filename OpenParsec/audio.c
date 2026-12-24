@@ -128,6 +128,7 @@ static void changeFlag(struct audio *ctx, bool muteFlag, bool value) {
     os_unfair_lock_unlock(&ctx->control);
 }
 
+void audio_hold_for_disconnect(void) { changeFlag(current, false, true); }
 void audio_mute(bool muted, const void *opaque) { changeFlag((struct audio *)opaque, true, muted); }
 void audio_hold(bool held, const void *opaque) { changeFlag((struct audio *)opaque, false, held); }
 

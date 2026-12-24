@@ -104,6 +104,7 @@ final class PerformanceReport: ObservableObject {
             row["decode_ms"] = metric.decodeLatency
             row["encode_ms"] = metric.encodeLatency
             row["bitrate_mbps"] = metric.bitrate
+            row["video_packets_sent"] = metric.packetsSent
             row["fast_retries"] = metric.fastRTs
             row["slow_retries"] = metric.slowRTs
             row["queued_frames"] = metric.queuedFrames

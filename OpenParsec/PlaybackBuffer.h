@@ -55,8 +55,8 @@ static inline void PullPlayback(PlaybackBuffer *buffer, uint8_t *out, unsigned s
     // reserve. Keep normal packets bit exact. Never change output duration.
     if (buffer->bytesPerMs == 192 && size == 1920) {
         unsigned ms = available / 192;
-        // Retain headroom while late bursts recur; decay after 15s of stability.
-        if (ms < 20) buffer->reserveMs = 15000;
+        // Retain headroom while late bursts recur; decay after 30s of stability.
+        if (ms < 20 || (ms < 30 && buffer->primeMs >= 40)) buffer->reserveMs = 30000;
         else if (buffer->reserveMs) buffer->reserveMs -= 10;
         buffer->highMs = ms >= (buffer->reserveMs ? 100u : 70u) ? buffer->highMs + 10 : 0;
         int delta = buffer->highMs >= 100 ? (ms >= 96 ? 6 : 2) :

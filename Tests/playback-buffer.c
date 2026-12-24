@@ -73,7 +73,44 @@ static void jitter(void) {
 #endif
 }
 
+// Deterministic burst schedule, three minutes of stereo at each cadence.
+// AudioQueue consumes three chunks on startup, then one every 10 ms.
+static void stress(unsigned ms, unsigned gap) {
+    ResetPlayback(&buffer, 192);
+    uint8_t pcm[3840] = {0}, dst[1920];
+    unsigned drops = 0, pending = 0, rng = 73;
+    int stop = -1;
+    bool started = false;
+#ifdef BASELINE
+    unsigned start = 30;
+#else
+    unsigned start = 50;
+#endif
+    for (int i = 0; i < 180000; i++) {
+        if (!(i % ms)) pending++;
+        rng = rng * 1664525u + 1013904223u;
+        if (gap && i > stop && rng % 773 == 0) stop = i + ((rng >> 16) % gap);
+        while (i >= stop && pending) {
+            pending--;
+            unsigned depth = PushPlayback(&buffer, pcm, ms * 192);
+            if (!depth) drops++;
+            if (!started && depth >= start * 192) {
+                started = true;
+                for (int j = 0; j < 3; j++) PullPlayback(&buffer, dst, 1920, false);
+            }
+        }
+        if (started && i % 10 == 9) PullPlayback(&buffer, dst, 1920, false);
+    }
+    unsigned shortages = atomic_load(&buffer.underruns);
+    printf("%u ms packets, jitter below %u ms: shortages=%u drops=%u\n", ms, gap, shortages, drops);
+#ifndef BASELINE
+    assert(started && shortages <= (gap == 0 ? 0u : 5u) && drops == 0);
+#endif
+}
+
 int main(void) {
+    for (unsigned ms = 10; ms <= 20; ms += 10)
+        for (unsigned gap = 0; gap <= 100; gap += 20) stress(ms, gap);
     jitter();
 #ifdef BASELINE
     return 0;

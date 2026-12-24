@@ -11,7 +11,7 @@ permissions:
 jobs:
   ipa:
     # Allow a one-off fallback when the default runner pool is congested.
-    runs-on: ${{ contains(github.event.head_commit.message, '[macos-15]') && 'macos-15' || 'macos-latest' }}
+    runs-on: ${{ contains(github.event.head_commit.message, '[intel]') && 'macos-15-intel' || contains(github.event.head_commit.message, '[macos-15]') && 'macos-15' || 'macos-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

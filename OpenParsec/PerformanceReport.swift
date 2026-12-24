@@ -94,8 +94,8 @@ final class PerformanceReport: ObservableObject {
             "pip": ParsecBackgroundManager.shared.isPiPActive, "draw_fps": CParsec.drawRate,
             "renderer": CParsec.rendererName, "bitrate_cap_mbps": DataManager.model.bitrate]
         if let view = StreamTools.shared.controller?.viewIfLoaded {
-            row["safe_area"] = NSStringFromUIEdgeInsets(view.safeAreaInsets)
-            row["bounds"] = NSStringFromCGRect(view.bounds)
+            row["safe_area"] = NSCoder.string(for: view.safeAreaInsets)
+            row["bounds"] = NSCoder.string(for: view.bounds)
         }
         var pcs = ParsecClientStatus()
         if ParsecBackgroundManager.shared.hasActiveConnection && CParsec.getStatusEx(&pcs) == PARSEC_OK {

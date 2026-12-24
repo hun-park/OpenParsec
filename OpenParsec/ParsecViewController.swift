@@ -63,6 +63,7 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 	// Input-driven cursor + viewport state (manual touch handling via TouchOverlayView).
 	var touchOverlay: TouchOverlayView!
 	var cursorContentPos: CGPoint = .zero
+	private var relativeMotion = PointerMotion()
 	var isDragging = false
 	var twoFingerResidual = false       // leftover finger after a 2-finger gesture; inert until full lift
 	var activeTouches: [UITouch] = []   // ordered; first two drive pinch / scroll
@@ -980,7 +981,6 @@ extension ParsecViewController: UIGestureRecognizerDelegate {
 		activeTouches = []
 	}
 
-	private var relativeMotion = PointerMotion()
 	private func startCursor() {
 		relativeMotion = PointerMotion()
 		isDragging = true

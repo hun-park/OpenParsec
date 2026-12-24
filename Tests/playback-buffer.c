@@ -81,7 +81,7 @@ static void stress(unsigned ms, unsigned gap) {
     unsigned drops = 0, pending = 0, rng = 73;
     int stop = -1;
     bool started = false;
-#ifdef BASELINE
+#ifdef LEGACY_START
     unsigned start = 30;
 #else
     unsigned start = 50;
@@ -108,7 +108,50 @@ static void stress(unsigned ms, unsigned gap) {
 #endif
 }
 
+// SDL on iPad: no three-buffer AudioQueue startup, 5 or 10 ms callbacks.
+static void tablet(unsigned step, unsigned gap) {
+    uint8_t pcm[1920] = {0}, dst[1920];
+    unsigned drops = 0, pending = 0, rng = 73;
+    int stop = -1;
+    ResetPlayback(&buffer, 192);
+    for (int i = 0; i < 180000; i++) {
+        if (!(i % step)) pending++;
+        rng = rng * 1664525u + 1013904223u;
+        if (gap && i > stop && rng % 773 == 0) stop = i + ((rng >> 16) % gap);
+        while (i >= stop && pending) {
+            pending--;
+            if (!PushPlayback(&buffer, pcm, step * 192)) drops++;
+        }
+        if (i % step == step - 1) PullPlayback(&buffer, dst, step * 192, false);
+    }
+    unsigned shortages = atomic_load(&buffer.underruns);
+    printf("tablet %u ms, jitter below %u: shortages=%u drops=%u\n", step, gap, shortages, drops);
+#ifndef BASELINE
+    assert(!drops && shortages <= (gap ? 8u : 0u));
+    if (!gap) assert(!atomic_load(&buffer.adjustedFrames));
+#endif
+}
+
+static void recovery(unsigned frames) {
+    ResetPlayback(&buffer, 192);
+    uint8_t pcm[4096] = {0}, dst[4096];
+    while (atomic_load(&buffer.written) < 60 * 192) assert(PushPlayback(&buffer, pcm, frames * 4));
+    for (unsigned i = 0; i < 48000 * 25; i += frames) {
+        PullPlayback(&buffer, dst, frames * 4, false);
+        assert(PushPlayback(&buffer, pcm, frames * 4));
+    }
+    unsigned ms = (atomic_load(&buffer.written) - atomic_load(&buffer.read)) / 192;
+    printf("recovery %u frames: final queue %u ms\n", frames, ms);
+#ifndef BASELINE
+    assert(!atomic_load(&buffer.underruns) && ms <= 25 + (frames + 47) / 48);
+#endif
+}
+
 int main(void) {
+    for (unsigned step = 5; step <= 10; step += 5)
+        for (unsigned gap = 0; gap <= 100; gap += 20) tablet(step, gap);
+    unsigned sizes[] = {120, 240, 256, 480, 512, 960, 1024};
+    for (unsigned i = 0; i < 7; i++) recovery(sizes[i]);
     for (unsigned ms = 10; ms <= 20; ms += 10)
         for (unsigned gap = 0; gap <= 100; gap += 20) stress(ms, gap);
     jitter();

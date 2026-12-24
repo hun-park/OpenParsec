@@ -38,6 +38,9 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 	private let sampler: MTLSamplerState
 	private let inFlight = DispatchSemaphore(value: 3)
 	private var planes: [(y: MTLTexture, c: MTLTexture)?] = [nil, nil, nil]
+	// CPU uploads must never overwrite a texture referenced by a pending draw.
+	private let readers = [DispatchGroup(), DispatchGroup(), DispatchGroup()]
+	private var lastOverflow: CFTimeInterval = 0
 	private var current = -1
 	private var frameSize = CGSize.zero
 	let updateImage: () -> Void
@@ -85,6 +88,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		drawnFrames = 0
 		lastRateSample = CACurrentMediaTime()
 		planes = [nil, nil, nil]
+		CParsec.textureSlots = 0
 		current = -1
 		needsPresent = true
 		lastPresent = 0
@@ -93,7 +97,14 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 	fileprivate func upload(_ f: ParsecFrame, _ image: UnsafeRawPointer) {
 		let w = Int(f.width), h = Int(f.height), stride = Int(f.fullWidth), rows = Int(f.fullHeight)
 		guard f.isWholeNV12 else { return }
-		let slot = (current + 1) % planes.count
+		// Prefer two reusable slots. Only allocate the third for GPU overlap.
+		guard let slot = planes.indices.first(where: {
+			$0 != current && readers[$0].wait(timeout: .now()) == .success
+		}) else {
+			CParsec.gpuBusySkips &+= 1
+			return
+		}
+		if slot == 2 { lastOverflow = CACurrentMediaTime() }
 		if planes[slot]?.y.width != w || planes[slot]?.y.height != h {
 			planes[slot] = makePlanes(w, h)
 		}
@@ -139,6 +150,11 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 				CParsec.drawRate = Double(drawnFrames) / elapsed
 			}
 			drawnFrames = 0
+			if current != 2 && planes[2] != nil && now - lastOverflow > 5 &&
+				readers[2].wait(timeout: .now()) == .success {
+				planes[2] = nil
+			}
+			CParsec.textureSlots = planes.compactMap { $0 }.count
 			lastRateSample = now
 		}
 
@@ -176,7 +192,12 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		enc.endEncoding()
 		cb.present(drawable)
 		let sem = inFlight
-		cb.addCompletedHandler { _ in sem.signal() }
+		let reader: DispatchGroup? = current >= 0 ? readers[current] : nil
+		reader?.enter()
+		cb.addCompletedHandler { _ in
+			reader?.leave()
+			sem.signal()
+		}
 		cb.commit()
 
 		drawnFrames += 1

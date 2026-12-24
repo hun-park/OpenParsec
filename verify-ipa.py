@@ -23,7 +23,7 @@ def verify(path):
             raise ValueError("iPhone launch orientations differ from the custom profile")
         if "UIInterfaceOrientationPortrait" not in info.get("UISupportedInterfaceOrientations~ipad", []):
             raise ValueError("iPad portrait support is missing")
-        if (info["CFBundleVersion"] != "20261026.6" or info["CFBundleIdentifier"] != "com.aigch.OpenParsec"
+        if (info["CFBundleVersion"] != "20261026.7" or info["CFBundleIdentifier"] != "com.aigch.OpenParsec"
                 or set(info["UIDeviceFamily"]) != {1, 2} or "audio" not in info["UIBackgroundModes"]):
             raise ValueError("Unexpected build, app identity, devices or background modes")
         executable = manifest.removesuffix("Info.plist") + info["CFBundleExecutable"]

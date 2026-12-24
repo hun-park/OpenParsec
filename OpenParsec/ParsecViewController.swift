@@ -980,7 +980,9 @@ extension ParsecViewController: UIGestureRecognizerDelegate {
 		activeTouches = []
 	}
 
+	private var relativeMotion = PointerMotion()
 	private func startCursor() {
+		relativeMotion = PointerMotion()
 		isDragging = true
 		twoFingerResidual = false
 		cursorDidMoveThisTouch = false
@@ -1040,7 +1042,8 @@ extension ParsecViewController: UIGestureRecognizerDelegate {
 		if CParsec.mouseInfo.mousePositionRelative {
 			// Host has captured the pointer (e.g. a game): send true relative motion instead.
 			let s = CGFloat(mouseSensitivity) / zoom
-			CParsec.sendMouseDelta(Int32((loc.x - prev.x) * s), Int32((loc.y - prev.y) * s))
+			let (dx, dy) = relativeMotion.take(Double((loc.x - prev.x) * s), Double((loc.y - prev.y) * s))
+			if dx != 0 || dy != 0 { CParsec.sendMouseDelta(dx, dy) }
 			return
 		}
 

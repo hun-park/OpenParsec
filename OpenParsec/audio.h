@@ -13,6 +13,7 @@ unsigned audio_depth_ms(void);
 unsigned audio_missing_frames(void);
 unsigned audio_adjusted_frames(void);
 unsigned audio_prime_ms(void);
+unsigned audio_silence_frames(void);
 unsigned audio_drops(void);
 unsigned audio_errors(void);
 unsigned audio_peak_ms(void);

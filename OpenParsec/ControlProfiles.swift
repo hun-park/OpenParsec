@@ -300,7 +300,25 @@ enum DisplayCycle {
 	}
 }
 
+struct PointerMotion {
+    private var x = 0.0, y = 0.0
+    private static func quantize(_ value: Double, _ residual: inout Double) -> Int32 {
+        let total = value + residual
+        guard total.isFinite else { residual = 0; return 0 }
+        let pixels = total.rounded(.toNearestOrEven)
+        residual = total - pixels
+        return Int32(max(Double(Int32.min), min(Double(Int32.max), pixels)))
+    }
+    mutating func take(_ dx: Double, _ dy: Double) -> (Int32, Int32) {
+        (Self.quantize(dx, &x), Self.quantize(dy, &y))
+    }
+}
+
 struct AdaptiveRate {
+    private var floorMs: Double?
+    private var stressed = 0
+    private var previousTime: Double?
+    private var previousCeiling = 0
     private var lastRetries: UInt64?
     private var congestion = 0
     private var stable = 0
@@ -308,21 +326,40 @@ struct AdaptiveRate {
     private(set) var adjusted = false
 
     mutating func sample(current: Int, ceiling: Int, latency: Double, retries: UInt64, now: Double) -> Int? {
-        guard ceiling > 3, current > 0, latency.isFinite else { return nil }
+        guard ceiling > 3, current >= 3, current <= ceiling, latency.isFinite, latency >= 0 else { return nil }
+        // Discard stale network history after a sleep, path change or manual cap change.
+        if previousCeiling != ceiling || now - (previousTime ?? now) > 5 {
+            floorMs = nil
+            lastRetries = nil
+            congestion = 0
+            stable = 0
+            stressed = 0
+            if previousCeiling != ceiling { adjusted = false }
+        }
+        previousTime = now
+        previousCeiling = ceiling
+        let base = floorMs ?? latency
+        floorMs = min(latency, base + 0.1)
         let burst = retries > (lastRetries ?? retries) && retries - (lastRetries ?? retries) >= 4
         lastRetries = retries
-        congestion = latency > 80 || burst ? congestion + 1 : 0
-        stable = latency < 45 && !burst ? stable + 1 : 0
+        let rising = latency > base + max(20, base * 0.6)
+        let severe = latency > 80 && (!adjusted || latency > base + 15)
+        congestion = severe || burst ? congestion + 1 : 0
+        stressed = max(0, min(12, stressed + (rising || burst ? 2 : -1)))
+        stable = latency <= min(80, max(30, base + 8)) && !burst && !severe ? stable + 1 : 0
         guard now - lastChange >= 8 else { return nil }
         var next = current
         if congestion >= 6 {
             next = max(3, current * 3 / 4)
+        } else if stressed >= 10 {
+            next = max(3, current - max(1, current / 6))
         } else if adjusted && stable >= 24 {
             next = min(ceiling, current + max(1, ceiling / 8))
         }
         guard next != current && next <= ceiling else { return nil }
         adjusted = next < ceiling
         lastChange = now
+        stressed = 0
         congestion = 0
         stable = 0
         return next

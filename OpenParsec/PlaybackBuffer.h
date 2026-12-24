@@ -4,13 +4,13 @@
 #include <stdint.h>
 #include <string.h>
 
-// One SDK producer, one AudioQueue consumer. The power-of-two storage also
+// One producer, one output callback. The power-of-two storage also
 // keeps the offset continuous across unsigned counter wraparound.
 typedef struct {
     uint8_t bytes[131072];
     atomic_uint written, read, underruns;
     unsigned bytesPerMs;
-    atomic_uint primeMs, adjustedFrames, missingFrames;
+    atomic_uint primeMs, adjustedFrames, missingFrames, silenceFrames;
     unsigned cleanMs, highMs, reserveMs;
     bool priming;
 } PlaybackBuffer;
@@ -21,7 +21,7 @@ static inline void ResetPlayback(PlaybackBuffer *buffer, unsigned bytesPerMs) {
     atomic_store(&buffer->underruns, 0);
     buffer->bytesPerMs = bytesPerMs;
     buffer->primeMs = 20;
-    buffer->adjustedFrames = buffer->missingFrames = 0;
+    buffer->adjustedFrames = buffer->missingFrames = buffer->silenceFrames = 0;
     buffer->cleanMs = buffer->highMs = 0;
     buffer->reserveMs = 0;
     buffer->priming = true;
@@ -47,35 +47,42 @@ static inline void PullPlayback(PlaybackBuffer *buffer, uint8_t *out, unsigned s
     unsigned read = atomic_load_explicit(&buffer->read, memory_order_relaxed);
     unsigned available = atomic_load_explicit(&buffer->written, memory_order_acquire) - read;
     if (buffer->priming && available < buffer->primeMs * buffer->bytesPerMs) {
+        if (buffer->bytesPerMs == 192)
+            atomic_fetch_add_explicit(&buffer->silenceFrames, size / 4, memory_order_relaxed);
         memset(out, 0, size);
         return;
     }
     buffer->priming = false;
     // For 48k stereo, gently drain a sustained backlog or stretch a thin
     // reserve. Keep normal packets bit exact. Never change output duration.
-    if (buffer->bytesPerMs == 192 && size == 1920) {
-        unsigned ms = available / 192;
-        // Retain headroom while late bursts recur; decay after 30s of stability.
-        if (ms < 20 || (ms < 30 && buffer->primeMs >= 40)) buffer->reserveMs = 30000;
-        else if (buffer->reserveMs) buffer->reserveMs -= 10;
-        buffer->highMs = ms >= (buffer->reserveMs ? 100u : 70u) ? buffer->highMs + 10 : 0;
-        int delta = buffer->highMs >= 100 ? (ms >= 96 ? 6 : 2) :
-                    (ms >= 10 && ms < (buffer->reserveMs ? 40u : 20u) ? -2 : 0);
+    if (buffer->bytesPerMs == 192 && size >= 480 && size <= 4096 && size % 4 == 0) {
+        unsigned ms = available / 192, output = size / 4;
+        unsigned step = (output + 47) / 48;
+        // Keep normal 20 ms tablet playback untouched. Reserve extra time
+        // only on late packets, then gradually return to low latency.
+        if (ms < step + 5 || (ms < 30 && buffer->primeMs >= 40))
+            buffer->reserveMs = 30000;
+        else buffer->reserveMs = buffer->reserveMs > step ? buffer->reserveMs - step : 0;
+        unsigned target = buffer->reserveMs ? 100u : (speaker ? 65u : step + 25u);
+        buffer->highMs = ms >= target ? buffer->highMs + step : 0;
+        int adjust = (int)((output + 120) / 240);
+        int delta = buffer->highMs >= 100 ? (ms >= 96 ? 3 * adjust : adjust) :
+                    (buffer->reserveMs && ms < 40 && available >= size ? -adjust : 0);
         if (delta) {
-            unsigned frames = 480 + delta;
-            int16_t src[486 * 2];
+            unsigned frames = (unsigned)((int)output + delta);
+            int16_t src[(1024 + 12) * 2];
             unsigned offset = read % sizeof(buffer->bytes);
             unsigned n = frames * 4, first = sizeof(buffer->bytes) - offset;
             if (first > n) first = n;
             memcpy(src, buffer->bytes + offset, first);
             memcpy((uint8_t *)src + first, buffer->bytes, n - first);
-            for (unsigned j = 0; j < 480; ++j) {
-                unsigned pos = j * (frames - 1), index = pos / 479;
-                int fraction = (int)(pos % 479);
+            for (unsigned j = 0; j < output; ++j) {
+                unsigned pos = j * (frames - 1), index = pos / (output - 1);
+                int fraction = (int)(pos % (output - 1));
                 for (unsigned ch = 0; ch < 2; ++ch) {
                     int a = src[2 * index + ch];
                     int b = fraction ? src[2 * (index + 1) + ch] : a;
-                    int16_t sample = (int16_t)(a + (b - a) * fraction / 479);
+                    int16_t sample = (int16_t)(a + (b - a) * fraction / (int)(output - 1));
                     memcpy(out + 4 * j + 2 * ch, &sample, 2);
                 }
             }
@@ -99,7 +106,10 @@ static inline void PullPlayback(PlaybackBuffer *buffer, uint8_t *out, unsigned s
         if (next < 40) next = 40;
         buffer->primeMs = speaker ? 60 : (next > 60 ? 60 : next);
         buffer->cleanMs = 0;
-        atomic_fetch_add_explicit(&buffer->missingFrames, (size - count) / 4, memory_order_relaxed);
+        if (buffer->bytesPerMs == 192) {
+            atomic_fetch_add_explicit(&buffer->missingFrames, (size - count) / 4, memory_order_relaxed);
+            atomic_fetch_add_explicit(&buffer->silenceFrames, (size - count) / 4, memory_order_relaxed);
+        }
     } else if (buffer->cleanMs < 15000) {
         buffer->cleanMs += size / buffer->bytesPerMs;
     }

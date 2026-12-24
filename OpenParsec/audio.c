@@ -29,6 +29,7 @@ unsigned audio_depth_ms(void) {
 }
 unsigned audio_missing_frames(void) { return current ? atomic_load(&current->pcm.missingFrames) : 0; }
 unsigned audio_adjusted_frames(void) { return current ? atomic_load(&current->pcm.adjustedFrames) : 0; }
+unsigned audio_silence_frames(void) { return current ? atomic_load(&current->pcm.silenceFrames) : 0; }
 unsigned audio_prime_ms(void) { return current ? atomic_load(&current->pcm.primeMs) : 0; }
 unsigned audio_drops(void) { return atomic_load(&drops); }
 unsigned audio_errors(void) { return atomic_load(&errors); }

@@ -274,6 +274,25 @@ _ = touchIME.transition(raw: 224, pressed: true, capsToHangul: false)
 check(touchIME.touchHangul() == controlSpace, "touch IME releases held Ctrl before right Alt")
 check(touchIME.transition(raw: 224, pressed: false, capsToHangul: false).isEmpty, "no duplicate release")
 check(touchIME.touchHangul() == pulse && touchIME.touchHangul() == pulse, "repeated touch IME")
+var pointer = PointerMotion()
+var px: Int32 = 0, py: Int32 = 0
+for _ in 0..<1000 {
+    let (dx, dy) = pointer.take(1.25, -0.125)
+    px += dx
+    py += dy
+}
+check(px == 1250 && py == -125, "subpixel relative tracking across both axes")
+check(pointer.take(.infinity, .nan) == (0, 0), "ignore invalid motion")
+var localRate = AdaptiveRate()
+var localChange: Int?
+for t in 0...6 {
+    let value = localRate.sample(current: 30, ceiling: 30, latency: t == 0 || t == 3 ? 5 : 42, retries: 0, now: Double(t))
+    check(value == nil, "ignore short local spikes")
+}
+localChange = localRate.sample(current: 30, ceiling: 30, latency: 42, retries: 0, now: 7)
+check(localChange == 25, "catch persistent local jitter under 80 ms")
+check(localRate.sample(current: 25, ceiling: 30, latency: 100, retries: 900, now: 25) == nil, "discard stale session history")
+check(localRate.sample(current: 2, ceiling: 30, latency: 100, retries: 990, now: 26) == nil, "never raise low custom cap on congestion")
 var adaptive = AdaptiveRate()
 for tick in 0..<5 {
     let target = adaptive.sample(current: 20, ceiling: 20, latency: 100, retries: 0, now: Double(tick))

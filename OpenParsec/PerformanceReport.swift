@@ -96,8 +96,10 @@ final class PerformanceReport: ObservableObject {
         row["audio_buffer_ms"] = audio_depth_ms()
         row["audio_reprime_ms"] = audio_prime_ms()
         row["audio_missing_frames"] = audio_missing_frames()
+        row["audio_silence_frames"] = audio_silence_frames()
         row["audio_adjusted_frames"] = audio_adjusted_frames()
         if CParsec.rendererName == "Metal" {
+            row["metal_texture_slots"] = CParsec.textureSlots
             row["metal_uploaded_frames"] = CParsec.uploadedFrames
             row["metal_idle_skips"] = CParsec.idleDrawsSaved
             row["metal_gpu_busy_skips"] = CParsec.gpuBusySkips
